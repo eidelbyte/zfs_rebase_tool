@@ -30,7 +30,9 @@
  *
  * Matrix cells (tests/MATRIX.md): ZX266 (the gate snapshot's name,
  * which is what --abort composes from the result and the tag when it
- * returns a rebase at applying2 to the conflicts gate), ZX242, ZX243
+ * returns a rebase at applying2 to the conflicts gate), ZX283 and
+ * ZX284 (--quiet's word in the record, and the hints -qq silences),
+ * ZX242, ZX243
  * and ZX254 (where -o
  * points, asked before the pool is touched), ZX244 (the clone's name
  * out of --result, a bare name beside onto), ZX250 (the gate's
@@ -1471,6 +1473,94 @@ check_active_value(void)
 	CHECK(zr_active_live(val, NULL) == 0);
 }
 
+/*
+ * ZX283: the record's word for each level of --quiet, and the level
+ * each word reads back as. None writes no property, "yes" is the
+ * word every tool has written for once, and "twice" is this one's for
+ * twice. Anything else, the empty value among it, reads as none,
+ * which is how a tool from before the second level reads "twice" as
+ * well: a word the reader does not know makes it say more, never
+ * less.
+ */
+static void
+check_quiet_word(void)
+{
+	static const char *other[] = {
+		"", "no", "Yes", "yes ", "YES", "twice ", "thrice", "1", "2"
+	};
+	size_t i;
+	int lv;
+
+	CHECK(zr_quiet_word(0) == NULL);
+	CHECK(strcmp(zr_quiet_word(ZR_QUIET_REPORT), "yes") == 0);
+	CHECK(strcmp(zr_quiet_word(ZR_QUIET_HINTS), "twice") == 0);
+	for (lv = 0; lv <= ZR_QUIET_HINTS; lv++)
+		CHECK(zr_quiet_level(zr_quiet_word(lv)) == lv);
+	CHECK(zr_quiet_level(NULL) == 0);
+	for (i = 0; i < sizeof (other) / sizeof (other[0]); i++)
+		CHECK(zr_quiet_level(other[i]) == 0);
+}
+
+/*
+ * What a hint printed on stderr, with stderr sent to a file while it
+ * ran: a whole line of one, or a line begun with a fact and ended by
+ * zr_hint_end.
+ */
+static void
+hint_said(int quiet, int end, char *buf, size_t len)
+{
+	FILE *fp;
+	size_t n;
+	int saved;
+
+	fp = tmpfile();
+	CHECK(fp != NULL);
+	(void) fflush(stderr);
+	saved = dup(STDERR_FILENO);
+	CHECK(saved >= 0);
+	CHECK(dup2(fileno(fp), STDERR_FILENO) == STDERR_FILENO);
+	if (end) {
+		(void) fprintf(stderr, "zfs_rebase: tank/r is kept");
+		zr_hint_end(quiet, "; zfs_rebase --abort %s removes it",
+		    "tank/r");
+	} else {
+		zr_hint(quiet, "zfs_rebase: zfs_rebase --continue %s resumes "
+		    "it\n", "tank/r");
+	}
+	(void) fflush(stderr);
+	CHECK(dup2(saved, STDERR_FILENO) == STDERR_FILENO);
+	(void) close(saved);
+	rewind(fp);
+	n = fread(buf, 1, len - 1, fp);
+	buf[n] = '\0';
+	(void) fclose(fp);
+}
+
+/*
+ * ZX284: below the second level a hint is printed whole, and at it
+ * not at all: the line of one is nothing, and the line that is part
+ * fact and part hint stops at the fact, with its newline.
+ */
+static void
+check_hints(void)
+{
+	char buf[256];
+	int lv;
+
+	for (lv = 0; lv < ZR_QUIET_HINTS; lv++) {
+		hint_said(lv, 0, buf, sizeof (buf));
+		CHECK(strcmp(buf, "zfs_rebase: zfs_rebase --continue tank/r "
+		    "resumes it\n") == 0);
+		hint_said(lv, 1, buf, sizeof (buf));
+		CHECK(strcmp(buf, "zfs_rebase: tank/r is kept; zfs_rebase "
+		    "--abort tank/r removes it\n") == 0);
+	}
+	hint_said(ZR_QUIET_HINTS, 0, buf, sizeof (buf));
+	CHECK(buf[0] == '\0');
+	hint_said(ZR_QUIET_HINTS, 1, buf, sizeof (buf));
+	CHECK(strcmp(buf, "zfs_rebase: tank/r is kept\n") == 0);
+}
+
 int
 main(void)
 {
@@ -1492,6 +1582,8 @@ main(void)
 	check_merge_child();
 	check_child_closefds();
 	check_gate_marks_back();
+	check_quiet_word();
+	check_hints();
 	printf("check_run: %d checks passed\n", checks);
 	return (0);
 }

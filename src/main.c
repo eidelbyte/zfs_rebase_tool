@@ -33,7 +33,7 @@
 #define	EXIT_INTERNAL	3
 
 static const char usage[] =
-	"usage: zfs_rebase [-p] [-v] [-q] [--manifest FILE]\n"
+	"usage: zfs_rebase [-p] [-v] [-q | -qq] [--manifest FILE]\n"
 	"                  [--allow-unrelated --base SNAP]\n"
 	"                  [--take-onto | --take-from] [--merge-non-conflict]\n"
 	"                  [--interactive [CMD]] [--no-merge]\n"
@@ -79,9 +79,10 @@ static const char usage[] =
 	"  -V, --verify            a verb: report one rebase and write\n"
 	"                          nothing; it never repairs, and it goes\n"
 	"                          with no flag that starts or moves one\n"
-	"  -q, --quiet             silence the final check's report; a start\n"
-	"                          option, kept in the record for the whole\n"
-	"                          run\n"
+	"  -q, --quiet             silence the final check's report; twice\n"
+	"                          (-qq), the hints of what to run next as\n"
+	"                          well; a start option, kept in the record\n"
+	"                          for the whole run\n"
 	"  -O, --take-onto         answer every conflict of the skeleton onto\n"
 	"  -F, --take-from         answer every conflict of the skeleton from\n"
 	"  -i, --interactive [CMD] open a child on the resolution at the\n"

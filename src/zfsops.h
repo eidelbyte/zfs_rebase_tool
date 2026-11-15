@@ -42,7 +42,8 @@
  *	zfs_rebase:phase	decided, applying1, conflicts or applying2
  *	zfs_rebase:manifest	the manifest's absolute path
  *	zfs_rebase:tag		the hold tag of this rebase
- *	zfs_rebase:quiet	"yes", where --quiet was given at start
+ *	zfs_rebase:quiet	"yes" or "twice", where --quiet was given
+ *				at start once or twice
  *
  * The tag and the manifest together are what says "a zfs_rebase
  * result": --abort refuses to touch a dataset that is missing
@@ -96,12 +97,12 @@
  * user property that is not a string. quiet is NULL unless --quiet
  * was given, and the property is then not written at all: it is the
  * run's own state, latched at the start and read by whichever
- * invocation reaches done.
+ * invocation reaches done or stops (zr_quiet_word in run.h).
  */
 struct zr_rebase_record {
 	const char	*manifest;	/* absolute path */
 	const char	*tag;		/* the hold tag, "zr-<12 hex>" */
-	const char	*quiet;		/* "yes", or NULL */
+	const char	*quiet;		/* "yes", "twice", or NULL */
 };
 
 struct zr_zfs;

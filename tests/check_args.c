@@ -8,6 +8,7 @@
  *
  * Matrix cells (tests/MATRIX.md, family ZX): ZX100 to ZX121,
  * ZX137 to ZX139 for --quiet and for the --overwrite that is gone,
+ * ZX280 to ZX282 for --quiet given twice,
  * ZX241 for the four gate flags a dry run refuses beside it,
  * ZX276 to ZX278 for -m, --merge-non-conflict, beside them,
  * ZX188 and ZX189 for --verify as a verb and only a verb,
@@ -746,6 +747,92 @@ test_quiet_and_overwrite(void)
 }
 
 /*
+ * ZX280: --quiet given twice is the second level, in every spelling:
+ * the one word -qq, the letter twice, the word twice, and one of
+ * each. Once is still the first (ZX137).
+ *
+ * ZX281: a third time is refused in any spelling, and -qqq is an
+ * unknown option: -qq is the one word of two flags the parse reads,
+ * and no other letters go together, -vq and -qv among them.
+ *
+ * ZX282: and -qq is refused wherever -q is (ZX138): on each of the
+ * four verbs, beside a dry run, and by --posix, which takes -p and
+ * -o alone.
+ */
+static void
+test_quiet_twice(void)
+{
+	static char s_qq[] = "-qq";
+	static char s_qqq[] = "-qqq";
+	static char s_vq[] = "-vq";
+	static char s_qv[] = "-qv";
+	char *two[][2] = {
+		{ s_qq, NULL }, { s_quiet, s_quiet }, { w_quiet, w_quiet },
+		{ s_quiet, w_quiet }, { w_quiet, s_quiet }
+	};
+	char *three[][2] = {
+		{ s_qq, s_quiet }, { s_quiet, s_qq }, { s_qq, w_quiet }
+	};
+	char *bad[] = { s_qqq, s_vq, s_qv };
+	char *verb[] = { w_continue, w_restart, w_abort, w_verify };
+	char *run[] = { w_prog, w_from, v_from, w_onto, v_onto, w_result,
+	    v_result };
+	char *dry[] = { w_prog, w_dryrun, w_from, v_from, w_onto, v_onto,
+	    s_qq };
+	char *posix[] = { w_prog, w_posix, s_qq, v_from, v_onto, v_result };
+	char *cmd[12];
+	struct zr_args a;
+	size_t i;
+	int n;
+
+	for (i = 0; i < NELEM(two); i++) {
+		memcpy(cmd, run, sizeof (run));
+		n = (int)NELEM(run);
+		cmd[n++] = two[i][0];
+		if (two[i][1] != NULL)
+			cmd[n++] = two[i][1];
+		a = parse_ok(cmd, n);
+		CHECK(a.za_verb == ZR_VERB_RUN && a.za_quiet == 2);
+	}
+	/* -qq before the rest of the line is the same flag. */
+	cmd[0] = w_prog;
+	cmd[1] = s_qq;
+	memcpy(cmd + 2, run + 1, sizeof (run) - sizeof (run[0]));
+	a = parse_ok(cmd, (int)NELEM(run) + 1);
+	CHECK(a.za_quiet == 2 && a.za_result == v_result);
+	for (i = 0; i < NELEM(three); i++) {
+		memcpy(cmd, run, sizeof (run));
+		n = (int)NELEM(run);
+		cmd[n++] = three[i][0];
+		cmd[n++] = three[i][1];
+		parse_bad(cmd, n);
+	}
+	memcpy(cmd, run, sizeof (run));
+	n = (int)NELEM(run);
+	cmd[n] = s_quiet;
+	cmd[n + 1] = s_quiet;
+	cmd[n + 2] = s_quiet;
+	parse_bad(cmd, n + 3);
+	for (i = 0; i < NELEM(bad); i++) {
+		memcpy(cmd, run, sizeof (run));
+		cmd[NELEM(run)] = bad[i];
+		parse_bad(cmd, (int)NELEM(run) + 1);
+	}
+	for (i = 0; i < NELEM(verb); i++) {
+		cmd[0] = w_prog;
+		cmd[1] = verb[i];
+		cmd[2] = v_result;
+		cmd[3] = s_qq;
+		parse_bad(cmd, 4);
+		cmd[3] = s_quiet;
+		cmd[4] = s_quiet;
+		parse_bad(cmd, 5);
+	}
+	parse_bad(dry, (int)NELEM(dry));
+	parse_bad(posix, (int)NELEM(posix));
+}
+
+/*
  * ZX241, ZX277: a dry run refuses the five gate flags for the reason it
  * refuses --quiet. It writes a manifest and stops: no skeleton is
  * written for --take-onto or --take-from to answer, no conflicts
@@ -1391,6 +1478,7 @@ main(void)
 	test_verb_flags();
 	test_run_flags();
 	test_quiet_and_overwrite();
+	test_quiet_twice();
 	test_dryrun_gate_flags();
 	test_ident_operand();
 	test_manifest_flag_on_verbs();

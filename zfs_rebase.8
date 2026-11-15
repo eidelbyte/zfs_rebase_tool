@@ -19,7 +19,7 @@
 .Op Fl p | Fl -permissive-merge
 .Op Fl v | Fl -verbose
 .Op Fl o | Fl -manifest Ar file
-.Op Fl q | Fl -quiet
+.Op Fl q | Fl qq | Fl -quiet
 .Oo Fl u | Fl -allow-unrelated Fl b | Fl -base Ar snapshot Oc
 .Oo Fl O | Fl -take-onto | Fl F | Fl -take-from Oc
 .Op Fl m | Fl -merge-non-conflict
@@ -213,8 +213,9 @@ At done the clone is handed to the void: unmounted, read-only, its
 .Sy mountpoint
 still
 .Sy none ,
-and the tool says how to place it, because where a rebased tree belongs is
-yours to say and not the tool's.
+and the tool says how to place it, unless the start was given
+.Fl qq ,
+because where a rebased tree belongs is yours to say and not the tool's.
 .It
 .Sy The dataset form ,
 .Fl -onto
@@ -819,11 +820,22 @@ go with it as they go with any verb, checked against the header;
 names what a start makes, and a verb starts nothing.
 .It Fl q , Fl -quiet
 Silence the final check's report.
+Given twice, as
+.Fl qq ,
+.Fl q Fl q
+or
+.Fl -quiet Fl -quiet ,
+it also silences the hints: every line, or the part of a line, that names a
+command to run next where a run stops or ends, for a caller that says what
+comes next itself; a refusal is still said whole, and so are what the run
+did, why it stopped and the exit status.
+A third time is a usage error.
 It is a start option and is latched in
 .Sy zfs_rebase:quiet
 for the whole run, so that whichever invocation reaches
-.Sy done
-finds it there; on any other verb, and on
+.Sy done ,
+and every verb that stops or ends the rebase, finds it there; given to a
+verb, or with
 .Fl -dry-run ,
 it is a usage error.
 A dry run refuses
@@ -836,9 +848,9 @@ for the same reason: it writes a manifest and stops, so no skeleton is
 written for a take flag to answer and no conflicts gate is reached for the
 other two to hold \(em nothing for the flag to act on and no record to latch
 it in.
-It silences that one report and nothing else: the check is still made, its
-verdict still stands in the exit status, and the report of the conflicts
-gate and of the
+Once, it silences that one report and nothing else, and twice that report
+and the hints: the check is still made, its verdict still stands in the exit
+status, and the report of the conflicts gate and of the
 .Fl -verify
 verb are printed as always.
 .El
@@ -1148,6 +1160,14 @@ the tag its holds are filed under
 .Sy yes ,
 where the start was given
 .Fl -quiet
+once, or
+.Sy twice ,
+where it was given twice; a tool that predates the second level reads
+.Sy twice
+as no
+.Fl -quiet
+at all, and so says more and never less, and this one reads any other value
+the same way
 .El
 .Pp
 Everything else about the rebase is in the header of the manifest that
@@ -1472,7 +1492,7 @@ own or a
 .Fl -continue Ns 's,
 and
 .Fl -quiet
-silences its report and nothing else.
+silences its report, once or twice, and nothing else of it.
 .It a settled result
 reported, and the exit status is 3, and nothing is written.
 The

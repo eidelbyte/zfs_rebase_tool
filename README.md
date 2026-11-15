@@ -5,7 +5,7 @@ given two sides that diverged from a common base, it replays the
 changes of one (from) onto the other (onto), or tells you exactly
 which files it could not decide and why.
 
-    zfs_rebase [-p] [-v] [-q] [--manifest FILE] \
+    zfs_rebase [-p] [-v] [-q | -qq] [--manifest FILE] \
         [--allow-unrelated --base SNAP] \
         [--take-onto | --take-from] [--merge-non-conflict] \
         [--interactive [CMD]] [--no-merge] \
@@ -64,7 +64,7 @@ it; a start writes a manifest and reads none, so it takes no IDENT.
 | `--verbose` | `-v` | counts and steps on stderr |
 | `--manifest` | `-o` | where the manifest is written; the resolution goes beside it, and the record names the manifest. The path must not exist: anything already there -- a file, a directory, a symbolic link -- is refused before the pool is touched, since -o names a file for the run to create. A start option, and a dry run's: the record names the path from then on, and done acts on it, so no later verb can choose |
 | `--verify` | `-V` | a verb: report one rebase and write nothing anywhere; never a repair. It goes with no flag that starts or moves a rebase, since the checks are standard |
-| `--quiet` | `-q` | a start option: latched in the record for the whole run, and it silences the final check's report and nothing else -- not the check, not its verdict, not the exit status |
+| `--quiet` | `-q` | a start option: latched in the record for the whole run, and it silences the final check's report and nothing else -- not the check, not its verdict, not the exit status. Given twice (`-qq`, `-q -q`, `--quiet --quiet`) it also silences the hints: every line, or the part of a line, that names a command to run next where a run stops or ends, for a caller that says what comes next itself; a refusal is still said whole, and so are what the run did and why it stopped. A third time is a usage error |
 | `--take-onto` | `-O` | write the skeleton with every conflict answered onto |
 | `--take-from` | `-F` | write the skeleton with every conflict answered from; the two exclude each other |
 | `--interactive` | `-i` | open a child on the resolution at the conflicts gate, wait for it, and read the document back when it exits 0; anything else leaves the gate standing. Its optional value is the command that edits the file -- run as `sh -c 'CMD "$@"' CMD PATH`, so the command's own flags are part of it (`"code --wait"`) and the path is its last argument -- and with no value the built-in picker opens. Not every build has one: `make PICKER=no`, and a package with its PICKER option off, leave the picker and its curses library out, and there `-i CMD` is this same flag while `-i` alone says `this build has no picker; name an editor with -i CMD` and exits 2, which leaves the gate standing like any other non-zero exit. A bare word after -i is that command unless it is the only bare word on a verb's line, where it is IDENT; `--interactive=CMD` always names the command, and an empty value there is refused. For this invocation only (not latched: say it on each --continue) |
@@ -96,7 +96,8 @@ to the picker and to your own hand at the conflicts gate -- and the
 private mount is root's alone, which is what makes that safe.
 The rebase is made in it and nothing of yours is written to at all.
 At done the clone is handed to the void: unmounted, read-only, its
-`mountpoint` still `none`, and the tool says how to place it --
+`mountpoint` still `none`, and the tool says how to place it
+(unless the start was given -qq) --
 
     zfs_rebase: tank/rebased is the rebased tree, unmounted; place it
     with zfs inherit mountpoint tank/rebased or zfs set
@@ -319,7 +320,12 @@ touched in the other -- read back as local values only:
                            applying1, conflicts or applying2
     zfs_rebase:manifest    where the manifest was written
     zfs_rebase:tag         the tag its holds are filed under
-    zfs_rebase:quiet       "yes", where the start was given --quiet
+    zfs_rebase:quiet       "yes", where the start was given --quiet,
+                           and "twice" where it was given twice
+
+A tool from before the second level reads "twice" as no --quiet at
+all, and so says more and never less; this one reads any word but
+those two the same way.
 
 Everything else about the rebase is in the header of that manifest:
 the three snapshots and their guids, the form, the mode, which side
@@ -458,7 +464,7 @@ changes and none can skip:
 |------|---------------------------|
 | end of applying1 | fixed, by the stage's own self-check: up to the conflicts gate the result is the run's own, so a name that is not what the expected tree says is a stray, and no line is written |
 | entering conflicts, and every --continue that arrives at that gate | written into the resolution as lines with the choice keep, printed, and never fixed: from this gate on the tree is being edited by hand, and nothing can tell that work from a stray |
-| the done gate, after applying2 and before anything is given back | reported, exit 3, and the gate passed all the same -- done is no phase and is never written; what was found is written into the resolution with the choice `-`, which is the record of it, and a conflict line the manifest marks that the document lost is put back with `-` beside them; --quiet prints nothing and the exit status stands |
+| the done gate, after applying2 and before anything is given back | reported, exit 3, and the gate passed all the same -- done is no phase and is never written; what was found is written into the resolution with the choice `-`, which is the record of it, and a conflict line the manifest marks that the document lost is put back with `-` beside them; --quiet, once or twice, prints nothing of it and the exit status stands |
 | a settled result, --verify with its manifest's path | reported, exit 3; the same check with no gate, against the header's identity, and nothing written |
 
 Wherever it is made, a --verify writes nothing to the tree and moves

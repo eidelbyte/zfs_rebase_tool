@@ -90,6 +90,13 @@ static const struct zr_opt zr_opts[] = {
 
 #define	ZA_NOPT	(sizeof (zr_opts) / sizeof (zr_opts[0]))
 
+/*
+ * The one word that is two flags: -q given twice. No other letters
+ * go together in one word, so this is spelled out rather than parsed
+ * as a cluster, and -qqq is as unknown as -vq.
+ */
+#define	ZA_QQ	"-qq"
+
 /* One line saying what was wrong with the command, and the refusal. */
 static int
 za_no(char *err, size_t errlen, const char *fmt, ...)
@@ -159,7 +166,7 @@ za_one(int argc, char **argv, int *i, const struct zr_opt **opt,
 				break;
 			}
 		}
-	} else if (a[2] == '\0') {
+	} else if (a[2] == '\0' || strcmp(a, ZA_QQ) == 0) {
 		for (k = 0; k < ZA_NOPT; k++) {
 			if (zr_opts[k].zo_short == a[1]) {
 				*opt = &zr_opts[k];
@@ -223,7 +230,7 @@ za_set(struct zr_args *out, const struct zr_opt *opt, const char *val,
 		out->za_verify = 1;
 		break;
 	case ZO_QUIET:
-		out->za_quiet = 1;
+		out->za_quiet++;
 		break;
 	case ZO_TAKEONTO:
 		out->za_takeonto = 1;
@@ -511,10 +518,20 @@ za_run_flags(const struct zr_args *out, char *err, size_t errlen)
 		return (za_no(err, errlen, "a rebase needs --result, the "
 		    "name of what it makes"));
 	/*
-	 * --quiet silences the final check's report, and a dry run
-	 * makes no check: it writes a manifest and stops. There is
-	 * nothing for the flag to quieten and no record to latch it
-	 * in.
+	 * --quiet has two levels: once it silences the final check's
+	 * report, and twice the hints as well. A third would say
+	 * nothing the second does not, and is refused rather than
+	 * read as the second.
+	 */
+	if (out->za_quiet > 2)
+		return (za_no(err, errlen, "--quiet is given once or twice; "
+		    "a third time says nothing more"));
+	/*
+	 * --quiet silences the final check's report, and the hints of
+	 * a run that stops or ends, and a dry run makes no check and
+	 * leaves nothing to go on with: it writes a manifest and
+	 * stops. There is nothing for the flag to quieten and no
+	 * record to latch it in.
 	 */
 	if (out->za_quiet != 0 && out->za_dryrun != 0)
 		return (za_no(err, errlen, "--dry-run makes no check to "
@@ -655,6 +672,8 @@ zr_args_parse(int argc, char **argv, struct zr_args *out, char *err,
 		if (za_one(argc, argv, &i, &opt, &val, err, errlen) != 0)
 			return (-1);
 		za_set(out, opt, val, &cont, &rest, &abrt);
+		if (strcmp(argv[i], ZA_QQ) == 0)
+			za_set(out, opt, val, &cont, &rest, &abrt);
 		/*
 		 * The word after a detached -i, if there is one and it
 		 * is bare. A word beginning with a dash is a flag and

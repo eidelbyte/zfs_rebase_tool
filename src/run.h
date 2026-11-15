@@ -56,7 +56,7 @@ struct zr_run_opts {
 	zr_mode_t	mode;
 	int		dryrun;		/* manifest only, nothing created */
 	int		unrelated;	/* --allow-unrelated: no derivation */
-	int		quiet;		/* latched in the record at start */
+	int		quiet;		/* -q's count, latched at start */
 	/*
 	 * The three flags of the conflicts gate. takeonto and
 	 * takefrom write the skeleton answered onto or from instead
@@ -126,6 +126,38 @@ int zr_result_name(const char *, const char *, char *, size_t);
  */
 void zr_active_value(char *buf, size_t len);
 int zr_active_live(const char *value, pid_t *whop);
+
+/*
+ * --quiet, given once or twice at the start and latched in the
+ * record as zfs_rebase:quiet for the whole run. Once silences the
+ * final check's report; twice silences that and the hints as well:
+ * every line, or the part of a line, that names a command to run
+ * next where a run stops or ends, for a caller that says what comes
+ * next itself. Neither silences a refusal, what the run did, why it
+ * stopped or failed, or the exit status.
+ *
+ * zr_quiet_word is the property's value for a level: NULL for none,
+ * which writes no property, "yes" for once and "twice" for twice.
+ * zr_quiet_level reads one back: "yes" is once, as every tool has
+ * written it, "twice" is twice, and anything else -- none, an empty
+ * value, a word some other tool wrote -- is none, which is the side
+ * that says more. A tool from before the second level reads "twice"
+ * as none the same way, and prints the report and the hints.
+ */
+#define	ZR_QUIET_REPORT	1	/* -q: the final check's report */
+#define	ZR_QUIET_HINTS	2	/* -qq: and the hints */
+
+const char *zr_quiet_word(int level);
+int zr_quiet_level(const char *word);
+
+/*
+ * A hint on stderr: zr_hint prints a whole line of one, and
+ * zr_hint_end the end of a line that the caller began with what is
+ * so, followed by the newline, which it prints at every level. Both
+ * print nothing of the hint where quiet is ZR_QUIET_HINTS.
+ */
+void zr_hint(int quiet, const char *fmt, ...);
+void zr_hint_end(int quiet, const char *fmt, ...);
 
 /*
  * The name of the snapshot the tool takes of the result at the

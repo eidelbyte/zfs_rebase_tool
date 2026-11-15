@@ -1170,13 +1170,14 @@ fi
 # the same -- after the last apply verified and before anything is
 # released -- and its report is printed. Then the same run under -q,
 # which silences that report and changes nothing else: the same exit
-# status, the same done. Every clean fixture takes this, and probe.zrt
+# status, the same done; and under -qq, which silences the hints as
+# well. Every clean fixture takes this, and probe.zrt
 # takes it as the conflicted one, where the run stops at conflicts
 # before the check is due.
 do5=$clean
 case "$fixture" in */probe.zrt|probe.zrt) do5=1 ;; esac
 if [ $do5 -eq 1 ]; then
-	say "5. the final check at the done gate, and -q"
+	say "5. the final check at the done gate, and -q and -qq"
 	"$bin" $flag -o "$tmp/got-v" --from "$POOL/from@work" \
 	    --onto "$POOL/onto@work" --result "$POOL/result" \
 	    2> "$tmp/verify5"
@@ -1228,6 +1229,28 @@ if [ $do5 -eq 1 ]; then
 		echo "ok   -q: the same exit and the same done, and no report"
 		settled_clone
 		rm -f "$tmp/got-q" "$tmp/got-q.resolution"
+
+		# And under -qq (ZX285), which silences the hints as
+		# well: the clone's line says what it is and stops, and
+		# no line names a command to run next.
+		"$bin" -qq $flag -o "$tmp/got-qq" --from "$POOL/from@work" \
+		    --onto "$POOL/onto@work" --result "$POOL/result" \
+		    2> "$tmp/qq5"
+		qst=$?
+		[ $qst -eq $st ] || \
+		    { cat "$tmp/qq5"; fail "the -qq run exited $qst, want $st"; }
+		grep -q 'outside the manifest' "$tmp/qq5" && \
+		    { cat "$tmp/qq5"; fail "-qq printed the final check's report"; }
+		grep -q "^zfs_rebase: $POOL/result is the rebased tree, unmounted\$" \
+		    "$tmp/qq5" || \
+		    { cat "$tmp/qq5"; fail "-qq did not say what the clone is"; }
+		grep -E -q 'place it|zfs_rebase (-c|--continue|--abort)' \
+		    "$tmp/qq5" && { cat "$tmp/qq5"; fail "-qq printed a hint"; }
+		[ -z "$(localprops "$POOL/result")" ] || \
+		    fail "the -qq run reached done and left a record"
+		echo "ok   -qq: the same exit and the same done, and no hint"
+		settled_clone
+		rm -f "$tmp/got-qq" "$tmp/got-qq.resolution"
 	else
 		# It stopped at conflicts, so the rebase is open and
 		# its record is there under a tag of its own.
@@ -1243,6 +1266,31 @@ if [ $do5 -eq 1 ]; then
 		"$bin" --abort "$POOL/result" || fail "abort exited $?"
 		echo "ok   a conflicted run stops at the gate, before the"
 		echo "     final check is due, under its own tag $vtag"
+
+		# And a -qq start (ZX285): the second level is latched
+		# as "twice", the run stops at the gate with no kept
+		# hint, and the --abort that reads the record names
+		# nothing to run next either.
+		"$bin" -qq $flag -o "$tmp/got-qq" --from "$POOL/from@work" \
+		    --onto "$POOL/onto@work" --result "$POOL/result" \
+		    2> "$tmp/qq5"
+		qst=$?
+		[ $qst -eq $st ] || \
+		    { cat "$tmp/qq5"; fail "the -qq run exited $qst, want $st"; }
+		[ "$(recsrc zfs_rebase:quiet "$POOL/result")" = local ] && \
+		    [ "$(recval zfs_rebase:quiet "$POOL/result")" = twice ] || \
+		    fail "-qq did not latch zfs_rebase:quiet=twice"
+		grep -E -q 'zfs_rebase (-c|--continue|--abort)' "$tmp/qq5" && \
+		    { cat "$tmp/qq5"; fail "-qq printed the kept hint"; }
+		"$bin" --abort "$POOL/result" 2> "$tmp/qqabort5" || \
+		    { cat "$tmp/qqabort5"; fail "abort exited $?"; }
+		grep -E -q \
+		    'zfs_rebase (-c|--continue|--abort)|zfs (destroy|set|rollback)' \
+		    "$tmp/qqabort5" && \
+		    { cat "$tmp/qqabort5"; fail "the -qq abort printed a hint"; }
+		rm -f "$tmp/got-qq" "$tmp/got-qq.resolution"
+		echo "ok   -qq: latched as twice, and no hint at the gate or"
+		echo "     at the abort that follows it"
 	fi
 	for s in "$POOL/base@base" "$POOL/from@work" "$POOL/onto@work"; do
 		held=$(zfs holds -H "$s") || fail "zfs holds $s"

@@ -47,13 +47,14 @@
  * A rebase outlives its process. What makes it one thing rather than
  * a process's leavings is the record -- four user properties on the
  * result, and no more: the phase, the manifest's absolute path, the
- * hold tag, and the word that says the start was given --quiet --
- * and the three persistent holds, one per input snapshot, filed
- * under that tag with no cleanup descriptor. Everything else a verb
- * needs is in the header of the manifest the record names: the three
- * snapshots with their guids, which of them the tool made, the mode,
- * the form, the way the skeleton was answered, and in the dataset
- * form the pre-apply snapshot and the two properties to give back
+ * hold tag, and the word that says the start was given --quiet once
+ * or twice -- and the three persistent holds, one per input
+ * snapshot, filed under that tag with no cleanup descriptor.
+ * Everything else a verb needs is in the header of the manifest the
+ * record names: the three snapshots with their guids, which of them
+ * the tool made, the mode, the form, the way the skeleton was
+ * answered, and in the dataset form the pre-apply snapshot and the
+ * two properties to give back
  * (sprints/sprint-5/documents-design.md, sections 2 and 3). Either
  * document names the run: the property points at the manifest and
  * the header names the result.
@@ -158,6 +159,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -544,13 +546,76 @@ stopped(struct run *r)
 }
 
 /*
+ * The level --quiet was given at, as the record's word for it and
+ * back (run.h). Only these two words were ever written, and a reader
+ * that does not know a word reads it as none.
+ */
+const char *
+zr_quiet_word(int level)
+{
+	if (level >= ZR_QUIET_HINTS)
+		return ("twice");
+	if (level == ZR_QUIET_REPORT)
+		return ("yes");
+	return (NULL);
+}
+
+int
+zr_quiet_level(const char *word)
+{
+	if (word == NULL)
+		return (0);
+	if (strcmp(word, "twice") == 0)
+		return (ZR_QUIET_HINTS);
+	if (strcmp(word, "yes") == 0)
+		return (ZR_QUIET_REPORT);
+	return (0);
+}
+
+/*
+ * The hints, which say what to run next where a run stops or ends,
+ * and which -qq silences for a caller that says that itself. A line
+ * that is part fact and part hint is begun with the fact and ended
+ * with zr_hint_end, so that it reads the same as ever without -qq and
+ * stops at the fact with it.
+ */
+static void
+vhint(int quiet, const char *fmt, va_list ap)
+{
+	if (quiet < ZR_QUIET_HINTS)
+		(void) vfprintf(stderr, fmt, ap);
+}
+
+void
+zr_hint(int quiet, const char *fmt, ...)
+{
+	va_list ap;
+
+	va_start(ap, fmt);
+	vhint(quiet, fmt, ap);
+	va_end(ap);
+}
+
+void
+zr_hint_end(int quiet, const char *fmt, ...)
+{
+	va_list ap;
+
+	va_start(ap, fmt);
+	vhint(quiet, fmt, ap);
+	va_end(ap);
+	(void) fputc('\n', stderr);
+}
+
+/*
  * A kept result is a rebase and not a leftover: it has its record and
- * its holds, and both verbs find it by the name the user gave.
+ * its holds, and both verbs find it by the name the user gave. The
+ * line is a hint and nothing else.
  */
 static void
 kept_hint(const struct run *r)
 {
-	(void) fprintf(stderr, "zfs_rebase: %s is kept; zfs_rebase --continue "
+	zr_hint(r->o.quiet, "zfs_rebase: %s is kept; zfs_rebase --continue "
 	    "%s resumes it; zfs_rebase --abort %s removes it\n", r->rds,
 	    r->rds, r->rds);
 }
@@ -2031,14 +2096,16 @@ handback(struct zr_zfs *z, const char *dataset, const char *ro,
  * left as a finished rebase should be -- unmounted, the mountpoint
  * property still none, and read-only the moment the caller's ro_on
  * follows this -- and the one useful thing the tool can say is how
- * to place it, which is the user's work and not the tool's.
+ * to place it, which is the user's work and not the tool's. That is
+ * a hint, so under -qq the line says what the clone is and stops.
  *
  * Returns 0, or -1 where the unmount refused, which stops the settle
  * exactly as it does in the dataset form: the record and the holds
  * stay and the next verb finishes it.
  */
 static int
-to_the_void(struct zr_zfs *z, const char *clone, const char *mnt)
+to_the_void(struct zr_zfs *z, const char *clone, const char *mnt,
+    int quiet)
 {
 	char e[512];
 
@@ -2048,8 +2115,9 @@ to_the_void(struct zr_zfs *z, const char *clone, const char *mnt)
 		return (-1);
 	}
 	(void) fprintf(stderr, "zfs_rebase: %s is the rebased tree, "
-	    "unmounted; place it with zfs inherit mountpoint %s or zfs set "
-	    "mountpoint=PATH %s\n", clone, clone, clone);
+	    "unmounted", clone);
+	zr_hint_end(quiet, "; place it with zfs inherit mountpoint %s or zfs "
+	    "set mountpoint=PATH %s", clone, clone);
 	return (0);
 }
 
@@ -2235,7 +2303,7 @@ fill_record(struct run *r, struct zr_rebase_record *rec)
 	memset(rec, 0, sizeof (*rec));
 	rec->manifest = r->manpath;
 	rec->tag = r->tag;
-	rec->quiet = r->o.quiet ? "yes" : NULL;
+	rec->quiet = zr_quiet_word(r->o.quiet);
 }
 
 /*
@@ -3207,8 +3275,9 @@ run_interactive(struct run *r, int merge)
 	if (rc != 0) {
 		(void) fprintf(stderr, "zfs_rebase: %s\n", e);
 		(void) fprintf(stderr, "zfs_rebase: the resolution %s stands "
-		    "at the conflicts gate; continue with: zfs_rebase -c %s "
-		    "%s\n", r->respath, r->rds, merge != 0 ? "-m" : "-i");
+		    "at the conflicts gate", r->respath);
+		zr_hint_end(r->o.quiet, "; continue with: zfs_rebase -c %s %s",
+		    r->rds, merge != 0 ? "-m" : "-i");
 		return (EXIT_CONFLICTS);
 	}
 	/*
@@ -4533,15 +4602,17 @@ read_record(struct resume *s)
 		return (-1);
 	/*
 	 * The start latched --quiet here for the whole run, and this
-	 * is where every later invocation reads it: it silences the
-	 * report of the final check at the done gate, and nothing
-	 * else -- not the check, not its verdict, not the report of
-	 * the conflicts gate and not the --verify verb's.
+	 * is where every later invocation reads it: once, it silences
+	 * the report of the final check at the done gate, and twice
+	 * the hints as well, and nothing else -- not the check, not
+	 * its verdict, not the report of the conflicts gate and not
+	 * the --verify verb's. A record a --restart writes again
+	 * carries the level it read.
 	 */
-	rb->quiet = got > 0 && strcmp(q, "yes") == 0;
+	rb->quiet = zr_quiet_level(got > 0 ? q : NULL);
 	rb->rec.manifest = rb->manifest;
 	rb->rec.tag = rb->tag;
-	rb->rec.quiet = rb->quiet ? "yes" : NULL;
+	rb->rec.quiet = zr_quiet_word(rb->quiet);
 	return (read_manifest(s));
 }
 
@@ -6078,13 +6149,14 @@ settle_result(struct resume *s)
 		return (0);
 	rc = s->dataset ? handback(s->zfs, s->result, s->rb.readonly,
 	    s->rb.canmount, s->workmnt, s->verbose) :
-	    to_the_void(s->zfs, s->result, s->workmnt);
+	    to_the_void(s->zfs, s->result, s->workmnt, s->rb.quiet);
 	if (rc != 0) {
 		(void) fprintf(stderr, "zfs_rebase: %s was not given back, so "
 		    "it is still this run's: the record and the holds are "
-		    "kept, and the next zfs_rebase --continue or --abort "
-		    "finishes the settle once nothing is standing in %s\n",
-		    s->result, s->workmnt);
+		    "kept", s->result);
+		zr_hint_end(s->rb.quiet, ", and the next zfs_rebase --continue "
+		    "or --abort finishes the settle once nothing is standing "
+		    "in %s", s->workmnt);
 		return (-1);
 	}
 	s->privmnt = 0;
@@ -6184,9 +6256,10 @@ done_gate(struct resume *s)
 		} else {
 			(void) fprintf(stderr, "zfs_rebase: %s is kept: it is "
 			    "%s as the conflicts gate left it, which is what "
-			    "the drift above is against. zfs rollback %s puts "
-			    "the tree back to it and zfs destroy %s takes it "
-			    "away\n", s->rb.gatesnap, s->result,
+			    "the drift above is against", s->rb.gatesnap,
+			    s->result);
+			zr_hint_end(s->rb.quiet, ". zfs rollback %s puts the "
+			    "tree back to it and zfs destroy %s takes it away",
 			    s->rb.gatesnap, s->rb.gatesnap);
 		}
 	}
@@ -6317,11 +6390,13 @@ apply_choices(struct resume *s, const struct zr_resolution *res)
 	 * because this is the one message a person meets when
 	 * applying2 malfunctions.
 	 */
-	if (s->rb.gatesnap[0] != '\0')
+	if (s->rb.gatesnap[0] != '\0') {
 		(void) fprintf(stderr, "zfs_rebase: %s is the result as the "
-		    "conflicts gate left it; zfs_rebase --abort %s returns "
-		    "%s to it and leaves the rebase standing at that gate\n",
-		    s->rb.gatesnap, s->result, s->result);
+		    "conflicts gate left it", s->rb.gatesnap);
+		zr_hint_end(s->rb.quiet, "; zfs_rebase --abort %s returns %s "
+		    "to it and leaves the rebase standing at that gate",
+		    s->result, s->result);
+	}
 	return (-1);
 }
 
@@ -6737,8 +6812,9 @@ resume_interactive(struct resume *s, int merge)
 	if (rc != 0) {
 		(void) fprintf(stderr, "zfs_rebase: %s\n", e);
 		(void) fprintf(stderr, "zfs_rebase: the resolution %s stands "
-		    "at the conflicts gate; continue with: zfs_rebase -c %s "
-		    "%s\n", s->respath, s->result, merge != 0 ? "-m" : "-i");
+		    "at the conflicts gate", s->respath);
+		zr_hint_end(s->rb.quiet, "; continue with: zfs_rebase -c %s %s",
+		    s->result, merge != 0 ? "-m" : "-i");
 		return (EXIT_CONFLICTS);
 	}
 	/*
@@ -7569,8 +7645,8 @@ zr_restart(const struct zr_verb_opts *o)
 		 */
 		(void) fprintf(stderr, "zfs_rebase: %s is destroyed and could "
 		    "not be made again; %s, %s and %s are still held under "
-		    "%s, which zfs release takes back\n", s.result, s.rb.base,
-		    s.rb.from, s.rb.onto, s.rb.tag);
+		    "%s", s.result, s.rb.base, s.rb.from, s.rb.onto, s.rb.tag);
+		zr_hint_end(s.rb.quiet, ", which zfs release takes back");
 		goto done;
 	}
 	if (clone_rw(s.zfs, s.result, s.err, sizeof (s.err)) != 0) {
@@ -7872,7 +7948,8 @@ final_verify(struct run *r, int *settled)
  */
 static int
 abort_dataset(struct zr_zfs *z, const char *result, const char *snap,
-    const char *ro, const char *cm, const char *rundir, int verbose)
+    const char *ro, const char *cm, const char *rundir, int verbose,
+    int quiet)
 {
 	char mnt[ZR_NAME_MAX];
 	char err[512];
@@ -7918,8 +7995,9 @@ abort_dataset(struct zr_zfs *z, const char *result, const char *snap,
 	if (handback(z, result, ro, cm, mnt, verbose) != 0) {
 		(void) fprintf(stderr, "zfs_rebase: %s was not given back, so "
 		    "it is still this run's: the record and the holds are "
-		    "kept, and the next zfs_rebase --abort finishes it once "
-		    "nothing is standing in %s\n", result, mnt);
+		    "kept", result);
+		zr_hint_end(quiet, ", and the next zfs_rebase --abort finishes "
+		    "it once nothing is standing in %s", mnt);
 		return (-1);
 	}
 	return (0);
@@ -7939,7 +8017,7 @@ abort_dataset(struct zr_zfs *z, const char *result, const char *snap,
  */
 static int
 undo_private(struct zr_zfs *z, const char *result, const char *mnt,
-    int verbose)
+    int verbose, int quiet)
 {
 	char at[ZR_NAME_MAX], err[512];
 
@@ -7951,8 +8029,9 @@ undo_private(struct zr_zfs *z, const char *result, const char *mnt,
 		    "%s: %s\n", result, mnt, err);
 		(void) fprintf(stderr, "zfs_rebase: %s was not given back, so "
 		    "it is still this run's: the record and the holds are "
-		    "kept, and the next zfs_rebase --abort finishes it once "
-		    "nothing is standing in %s\n", result, mnt);
+		    "kept", result);
+		zr_hint_end(quiet, ", and the next zfs_rebase --abort finishes "
+		    "it once nothing is standing in %s", mnt);
 		return (-1);
 	}
 	if (verbose)
@@ -8005,7 +8084,7 @@ undo_private(struct zr_zfs *z, const char *result, const char *mnt,
  */
 static int
 abort_lost(struct zr_zfs *z, const char *result, const char *tag,
-    const char *rundir, int verbose)
+    const char *rundir, int verbose, int quiet)
 {
 	char pool[ZR_SNAP_MAX], at[ZR_NAME_MAX], mnt[ZR_NAME_MAX];
 	char home[ZR_NAME_MAX], made[ZR_SNAP_MAX], own[ZR_SNAP_MAX];
@@ -8030,9 +8109,9 @@ abort_lost(struct zr_zfs *z, const char *result, const char *tag,
 			    "unmount from %s: %s\n", result, mnt, err);
 			(void) fprintf(stderr, "zfs_rebase: %s was not given "
 			    "back, so it is still this run's: the record and "
-			    "the holds are kept, and the next zfs_rebase "
-			    "--abort finishes it once nothing is standing in "
-			    "%s\n", result, mnt);
+			    "the holds are kept", result);
+			zr_hint_end(quiet, ", and the next zfs_rebase --abort "
+			    "finishes it once nothing is standing in %s", mnt);
 			return (-1);
 		}
 		rc = 0;
@@ -8078,8 +8157,8 @@ abort_lost(struct zr_zfs *z, const char *result, const char *tag,
 	 * a side, so the walk above did not find it and the tag is
 	 * what names it. It goes even here, where nothing else of the
 	 * result is touched: it is the tool's own, and left behind it
-	 * would stand in the way of the zfs destroy this function is
-	 * about to tell the person to make.
+	 * would stand in the way of the zfs destroy that is the
+	 * person's to make, which this function names unless -qq.
 	 */
 	(void) gate_snap_drop_named(z, result, tag, verbose);
 	clear_record(z, result, verbose);
@@ -8099,20 +8178,20 @@ abort_lost(struct zr_zfs *z, const char *result, const char *tag,
 			    result, home);
 		(void) fprintf(stderr, "zfs_rebase: what readonly and "
 		    "canmount were was the manifest's to say, so they are as "
-		    "the run left them: zfs set readonly=VALUE %s and zfs set "
-		    "canmount=VALUE %s put them back\n", result, result);
+		    "the run left them");
+		zr_hint_end(quiet, ": zfs set readonly=VALUE %s and zfs set "
+		    "canmount=VALUE %s put them back", result, result);
 	} else {
 		(void) fprintf(stderr, "zfs_rebase: %s has no mountpoint of "
 		    "its own and is left unmounted; if it is a clone this "
 		    "tool made it is yours to destroy or to place\n",
 		    result);
 	}
-	(void) fprintf(stderr, "zfs_rebase: if %s is a clone this tool made: "
-	    "zfs destroy %s\n", result, result);
-	(void) fprintf(stderr, "zfs_rebase: if %s is a dataset of yours: zfs "
-	    "rollback %s@PRE and zfs destroy %s@PRE, where PRE is the "
-	    "pre-apply snapshot the run was started with\n", result, result,
-	    result);
+	zr_hint(quiet, "zfs_rebase: if %s is a clone this tool made: zfs "
+	    "destroy %s\n", result, result);
+	zr_hint(quiet, "zfs_rebase: if %s is a dataset of yours: zfs rollback "
+	    "%s@PRE and zfs destroy %s@PRE, where PRE is the pre-apply "
+	    "snapshot the run was started with\n", result, result, result);
 	return (0);
 }
 
@@ -8355,7 +8434,7 @@ zr_abort(const struct zr_verb_opts *o)
 	char manifest[ZR_NAME_MAX], resolution[ZR_NAME_MAX];
 	char result[ZR_NAME_MAX], given[ZR_NAME_MAX], hds[ZR_NAME_MAX];
 	char dir[ZR_NAME_MAX], phase[64], tag[ZR_TAG_MAX], err[512];
-	char gsnap[ZR_SNAP_MAX];
+	char gsnap[ZR_SNAP_MAX], qword[8];
 	const int verbose = o->verbose;
 	const char *snap;
 	struct zr_ident id;
@@ -8364,7 +8443,7 @@ zr_abort(const struct zr_verb_opts *o)
 	struct stat sb;
 	FILE *fp;
 	int rc = EXIT_INTERNAL, hasdir, hasds, got, parsed = 0, i, rmerr;
-	int active = 0, cleared = 0;
+	int active = 0, cleared = 0, quiet = 0;
 
 	if (geteuid() != 0) {
 		(void) fprintf(stderr, "zfs_rebase: must run as root\n");
@@ -8492,6 +8571,14 @@ zr_abort(const struct zr_verb_opts *o)
 	if (zr_zfs_get_user(z, result, ZR_PROP_PHASE, phase, sizeof (phase),
 	    err, sizeof (err)) <= 0)
 		phase[0] = '\0';
+	/*
+	 * And the level the start latched --quiet at, which this verb
+	 * honors as every other does: -qq silences the hints below. A
+	 * value that cannot be read is none, the side that says more.
+	 */
+	if (zr_zfs_get_user(z, result, ZR_PROP_QUIET, qword, sizeof (qword),
+	    err, sizeof (err)) > 0)
+		quiet = zr_quiet_level(qword);
 	if (verbose) {
 		if (phase[0] != '\0')
 			(void) fprintf(stderr, "zfs_rebase: %s is at "
@@ -8541,9 +8628,10 @@ zr_abort(const struct zr_verb_opts *o)
 		put_phase(z, result, ZR_PHASE_CONFLICTS);
 		(void) fprintf(stderr, "zfs_rebase: %s is as the conflicts "
 		    "gate left it, the answering and the hand merges with "
-		    "it, and waits at that gate; zfs_rebase --continue %s "
-		    "takes it on, and zfs_rebase --abort %s again takes the "
-		    "whole rebase away\n", result, result, result);
+		    "it, and waits at that gate", result);
+		zr_hint_end(quiet, "; zfs_rebase --continue %s takes it on, "
+		    "and zfs_rebase --abort %s again takes the whole rebase "
+		    "away", result, result);
 		rc = EXIT_CLEAN;
 		goto done;
 	}
@@ -8605,7 +8693,7 @@ zr_abort(const struct zr_verb_opts *o)
 			rc = EXIT_PRECOND;
 			goto done;
 		}
-		rc = abort_lost(z, result, tag, dir, verbose) == 0 ?
+		rc = abort_lost(z, result, tag, dir, verbose, quiet) == 0 ?
 		    EXIT_CLEAN : EXIT_INTERNAL;
 		if (rc == EXIT_CLEAN)
 			cleared = 1;	/* abort_lost took the record off */
@@ -8668,13 +8756,13 @@ zr_abort(const struct zr_verb_opts *o)
 	if (p.zp_form == ZR_HFORM_DATASET) {
 		if (abort_dataset(z, result, p.zp_presnap,
 		    p.zp_readonly, p.zp_canmount, dir,
-		    verbose) != 0)
+		    verbose, quiet) != 0)
 			goto done;
 	} else {
 		char mnt[ZR_NAME_MAX];
 
 		(void) snprintf(mnt, sizeof (mnt), "%s/mnt", dir);
-		if (undo_private(z, result, mnt, verbose) != 0)
+		if (undo_private(z, result, mnt, verbose, quiet) != 0)
 			goto done;
 		if (zr_zfs_destroy(z, result, err,
 		    sizeof (err)) != 0) {
