@@ -21,12 +21,13 @@
  * refused and what it wrote into the result's own object.
  *
  * The family is ZP of tests/MATRIX.md. Covered: ZP1 to ZP19, ZP21 to
- * ZP39, ZP40 to ZP60, ZP62 to ZP63, ZP65 to ZP72, ZP75, ZP78 (the
+ * ZP39, ZP40 to ZP60, ZP62 to ZP63, ZP65 to ZP73, ZP75, ZP78 (the
  * panes), ZP82 to ZP88, ZP90 to ZP96, ZP99, ZP110 to ZP114, ZP119,
  * ZP123, ZP125, ZP126 and ZP130 to ZP134 with ZP136. ZP20 is here as
  * the message at open. What is left of the family is the merge
  * library's own cells (check_merge.c) and what only a box can show:
- * ZP61, ZP64, ZP73, ZP74, ZP76, ZP77, ZP100 to ZP103 and ZP113.
+ * ZP61, ZP64, ZP74, ZP76, ZP77, ZP100 to ZP103 and ZP113, and the
+ * cursor's row of ZP73.
  */
 
 #define	_XOPEN_SOURCE	700
@@ -3065,7 +3066,7 @@ test_refresh_key(void)
 
 /*
  * ---------------------------------------------------------------
- * The terminal, over a pty. Cells ZP62 to ZP72, ZP75, ZP110, ZP111
+ * The terminal, over a pty. Cells ZP62 to ZP73, ZP75, ZP110, ZP111
  * and ZP114, and the screen's halves of ZP6, ZP40 and ZP69.
  *
  * The child is the standalone binary, zfs_rebase-picker, which is
@@ -3724,6 +3725,74 @@ test_pty_floor(void)
 	free(got);
 
 	world_fini(&w);
+	pty_close(&y);
+}
+
+/*
+ * ZP73: a resize that leaves the window at or above the floor is
+ * drawn again and the picker goes on. The keys come after the
+ * SIGWINCH, and only a picker still reading can answer them, so the
+ * exit of 0 and both answers on the disk say it lived through the
+ * resize; the frame's title twice says it drew again. Once growing
+ * and once shrinking to the floor exactly. Before the fix, the read
+ * the SIGWINCH interrupted left an ERR in curses' own input queue,
+ * which the library takes out only when its own handler saw the
+ * signal; the loop read it as the input gone and the picker left
+ * with 2 on every resize (hand session 3 of the box trip, again on
+ * 2026-12-23).
+ */
+static const char *findlast(const char *, size_t, const char *);
+
+static void
+test_pty_resize(void)
+{
+	static const char *const k_write[] = { "f", K_DOWN, "o", "w", NULL };
+	static const int sizes[][2] = {
+		{ PTY_ROWS + 6, PTY_COLS + 20 },
+		{ PTY_MIN_ROWS, PTY_MIN_COLS },
+	};
+	struct termios before;
+	struct child c;
+	struct world w;
+	struct pty y;
+	const char *first, *last;
+	size_t len, i;
+	char *got;
+
+	if (picker_bin() == NULL) {
+		printf("skip ZP73: zfs_rebase-picker is not built\n");
+		return;
+	}
+	if (pty_open(&y) != 0) {
+		printf("skip ZP73: no pty here (%s)\n", strerror(errno));
+		return;
+	}
+	memset(&c, 0, sizeof (c));
+	c.c_term = "xterm";
+	c.c_keys = k_write;
+	for (i = 0; i < sizeof (sizes) / sizeof (sizes[0]); i++) {
+		world_init(&w);
+		world_docs(&w, man_two, res_pty);
+		tty_mark(&y, &before);
+		c.c_shrink_rows = sizes[i][0];
+		c.c_shrink_cols = sizes[i][1];
+		pty_drive(&y, &w, &c, &pty_out);
+		CHECK(WIFEXITED(pty_out.r_status));
+		CHECK(WEXITSTATUS(pty_out.r_status) == 0);
+		CHECK(pty_out.r_drew != 0);
+		first = find(pty_out.r_buf, pty_out.r_len,
+		    "zfs_rebase: conflicts");
+		last = findlast(pty_out.r_buf, pty_out.r_len,
+		    "zfs_rebase: conflicts");
+		CHECK(first != NULL && last != NULL && last > first);
+		tty_same(&y, &before);
+		got = slurp(w.w_res, &len);
+		CHECK(got != NULL);
+		CHECK(strstr(got, "    p conflict 1 from\n") != NULL);
+		CHECK(strstr(got, "    q conflict 2 onto\n") != NULL);
+		free(got);
+		world_fini(&w);
+	}
 	pty_close(&y);
 }
 
@@ -5902,6 +5971,7 @@ main(void)
 	test_pty_exits();
 	test_pty_refusals();
 	test_pty_floor();
+	test_pty_resize();
 	test_pty_signals();
 	test_pty_two_signals();
 	test_pty_escapes();
