@@ -56,6 +56,15 @@ while [ $# -gt 0 ]; do
 done
 PORTSDIR=${PORTSDIR:-/usr/ports}
 SRC_BASE=${SRC_BASE:-/usr/src}
+# Every make below writes into a log, and make stage on a port with
+# options and no saved options file runs make config first, whose
+# dialog then draws into the log and waits for an answer nobody sees.
+# Run with no terminal at all, under daemon(8) on 2026-12-23,
+# portconfig spun on a CPU for an hour. BATCH takes the port's
+# defaults with no dialog, and OPTIONS_UNSET goes on top of them,
+# which the options step below reads back.
+BATCH=yes
+export BATCH
 [ "$(id -u)" -eq 0 ] || { echo "run as root"; exit 2; }
 [ "$(uname)" = FreeBSD ] || { echo "FreeBSD only"; exit 2; }
 [ -f "$PORTSDIR/Mk/bsd.port.mk" ] || \
