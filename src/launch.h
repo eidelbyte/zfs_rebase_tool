@@ -3,6 +3,7 @@
 #ifndef	ZR_LAUNCH_H
 #define	ZR_LAUNCH_H
 
+#include <signal.h>
 #include <stddef.h>
 
 /*
@@ -63,6 +64,16 @@ struct zr_launch {
 	 * -i's is. command is NULL and refresh unused for it.
 	 */
 	int		merge;
+	/*
+	 * The tool's stop flag, raised by its own handler for a
+	 * SIGINT, SIGTERM or SIGHUP, or NULL for none. A stop caught
+	 * before the launch has already been delivered, so nothing
+	 * the launcher does with the signals would reach the child
+	 * with it: the flag is read once the three are blocked, and a
+	 * raised one leaves the child unopened and the launch failed
+	 * (ZI47).
+	 */
+	volatile sig_atomic_t	*stop;
 };
 
 /*
@@ -78,7 +89,8 @@ struct zr_launch {
  * when it exited 0 -- the one status that means the tool may go on
  * -- and otherwise non-zero with one line in err: the status it
  * exited with, the signal it died of, the command that could not be
- * run at all, or the fork that failed. Every one of those leaves the
+ * run at all, the fork that failed, or the stop that came in before
+ * the fork and left the child unopened. Every one of those leaves the
  * gate standing, and nothing here reopens the child by itself
  * (ruling 3 of the plan).
  *

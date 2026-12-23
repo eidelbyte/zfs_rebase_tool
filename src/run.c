@@ -3183,6 +3183,7 @@ run_interactive(struct run *r, int merge)
 	lp.from = fromdir;
 	lp.onto = ontodir;
 	lp.result = r->workmnt;
+	lp.stop = &zr_apply_stop;
 	/*
 	 * The refresh hook for the built-in picker's r key: re-walk
 	 * the trees and rewrite the resolution with any drift a hand
@@ -6713,6 +6714,7 @@ resume_interactive(struct resume *s, int merge)
 	lp.from = s->sidedir[ZS_FROM];
 	lp.onto = s->sidedir[ZS_ONTO];
 	lp.result = s->workmnt;
+	lp.stop = &zr_apply_stop;
 	/*
 	 * The refresh hook for the built-in picker's r key: re-walk
 	 * the trees and rewrite the resolution with any drift.  An
@@ -6821,6 +6823,19 @@ stage_conflicts(struct resume *s, int checked)
 		rc = resume_interactive(s, 0);
 		if (rc != 0)
 			return (rc);
+		/*
+		 * And the stop flag, read here as the fresh run reads
+		 * it after its child (ZX256): a SIGHUP, which the
+		 * launcher does not forward, or a stop that came a
+		 * moment after the wait, stops this --continue at the
+		 * gate and not inside applying2 (ZX279).
+		 */
+		if (vstopped(s) != 0) {
+			(void) fprintf(stderr, "zfs_rebase: %s: %s while the "
+			    "editor ran; %s waits at conflicts\n", s->result,
+			    s->err, s->result);
+			return (EXIT_CONFLICTS);
+		}
 	}
 	left = zr_resolution_unanswered(&s->res);
 	total = s->res.zs_nlines;

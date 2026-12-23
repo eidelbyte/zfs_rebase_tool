@@ -2304,6 +2304,118 @@ case_i_hup() {
 	end_case
 }
 
+# --- ZX279: the same stop on the --continue path --------------------
+#
+# case_i_hup's stop, on a -c -i at a standing gate: the launcher does
+# not forward a SIGHUP, so the child finishes, and the --continue
+# reads the flag after it as the fresh run does. It stops at the gate
+# with the document answered and never enters applying2.
+case_c_hup() {
+	case_id="$fixture $form SIGHUP while the editor runs, on -c"
+	at_conflicts
+	ed_mode linger
+	"$bin" -c "$rds" "--interactive=$ed" > "$tmp/zx279" 2>&1 &
+	pid=$!
+	i=0
+	while [ $i -lt 600 ]; do
+		[ -f "$ed_run" ] && break
+		sleep 0.2
+		i=$((i + 1))
+	done
+	[ -f "$ed_run" ] || { cat "$tmp/zx279"; fail "the editor never opened"; }
+	kill -HUP "$pid" || fail "cannot signal the waiting tool"
+	wait "$pid"
+	st=$?
+	pid=
+	[ $st -eq 1 ] || \
+	    { cat "$tmp/zx279"; fail "-c stopped by SIGHUP exited $st, want 1"; }
+	grep -q 'interrupted while the editor ran' "$tmp/zx279" || \
+	    { cat "$tmp/zx279"; fail "-c did not say it was interrupted at the gate"; }
+	[ "$(phasenow "$rds")" = conflicts ] || \
+	    fail "the stop left '$(phasenow "$rds")', want conflicts"
+	[ -z "$(gate_snap)" ] || \
+	    { gate_snap; fail "applying2 was entered after the stop"; }
+	answered_all_as "$res" keep "$nconf"
+	sethere
+	"$bin" --continue "$rds" > "$tmp/zx279b" 2>&1
+	st=$?
+	[ $st -eq 0 ] || \
+	    { cat "$tmp/zx279b"; fail "--continue after the stop exited $st, want 0"; }
+	at_done "$rds"
+	echo "ok   $case_id: stopped at the gate, applying2 never entered"
+	end_case
+}
+
+# --- ZI47: a stop that comes before the child opens -----------------
+#
+# The tool is held at the conflicts pause, which is after the gate is
+# written and before the child is launched, and is sent a SIGTERM
+# there; the SIGCONT after it lets the handler raise the flag and the
+# run go on to the launch. The launch reads the flag and opens
+# nothing: the editor never runs, the run exits 1 saying so, and the
+# gate stands for the next -c. Before the fix the child opened and
+# the tool waited on it with nothing left to stop it (shtetl's m5-box,
+# 2026-12-03, where zfs_rebase -c -m -i was stopped while it was still
+# checking the run). On a fresh run, and on a -c from applying1, whose
+# stage reaches the same pause.
+stop_at_pause() {		# LOG
+	kill -TERM "$pid" || fail "cannot signal the stopped tool"
+	kill -CONT "$pid" || fail "cannot continue the stopped tool"
+	wait "$pid"
+	st=$?
+	pid=
+	[ $st -eq 1 ] || \
+	    { cat "$1"; fail "the run stopped before the child exited $st, want 1"; }
+	grep -q '^zfs_rebase: interrupted before the editor opened$' "$1" || \
+	    { cat "$1"; fail "the run did not say the child was left unopened"; }
+	ed_ran 0
+	[ "$(phasenow "$rds")" = conflicts ] || \
+	    fail "the stop left '$(phasenow "$rds")', want conflicts"
+	[ -z "$(gate_snap)" ] || \
+	    { gate_snap; fail "applying2 was entered after the stop"; }
+	return 0
+}
+# And the gate taken on from there: the child opens on the next -c -i
+# and the rebase reaches done.
+stop_then_done() {		# LOG
+	ed_mode keep
+	"$bin" -c "$rds" -i "$ed" > "$1" 2>&1
+	st=$?
+	[ $st -eq 0 ] || \
+	    { cat "$1"; fail "-c -i after the stop exited $st, want 0"; }
+	ed_ran 1
+	at_done "$rds"
+	[ "$(holdcount)" = 0 ] || fail "done left holds behind"
+	return 0
+}
+case_i_stopfirst() {
+	case_id="$fixture $form a stop before the child opens"
+	ed_mode keep
+	fresh_bg conflicts "--interactive=$ed"
+	stop_at_pause "$log"
+	stop_then_done "$tmp/zi47"
+	echo "ok   $case_id: no child, the gate standing, then done"
+	end_case
+}
+case_c_stopfirst() {
+	case_id="$fixture $form a stop before the child opens, on -c"
+	fresh_bg applying1
+	kill -KILL "$pid" || fail "cannot kill the stopped tool"
+	wait "$pid"
+	pid=
+	[ "$(phasenow "$rds")" = applying1 ] || \
+	    fail "the kill left '$(phasenow "$rds")', want applying1"
+	ed_mode keep
+	ZFS_REBASE_PAUSE=conflicts "$bin" -c "$rds" "--interactive=$ed" \
+	    > "$tmp/zi47c" 2>&1 &
+	pid=$!
+	wait_stop "$pid" || { cat "$tmp/zi47c"; fail "-c never stopped at conflicts"; }
+	stop_at_pause "$tmp/zi47c"
+	stop_then_done "$tmp/zi47d"
+	echo "ok   $case_id: no child, the gate standing, then done"
+	end_case
+}
+
 # --- ZX260 and ZX261: the gate snapshot at the hand-off -------------
 #
 # The tool is held at the first choice of applying2, which is past the
@@ -2626,6 +2738,9 @@ res_pass() {
 	case_i_applying2
 	case_i_chmod
 	case_i_hup
+	case_c_hup
+	case_i_stopfirst
+	case_c_stopfirst
 	case_gatesnap
 	case_abort_applying2
 	case_restart_applying2

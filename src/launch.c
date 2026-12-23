@@ -395,6 +395,22 @@ zr_launch(const struct zr_launch *lp, char *err, size_t errlen)
 	(void) sigaddset(&block, SIGQUIT);
 	(void) sigaddset(&block, SIGTERM);
 	(void) sigprocmask(SIG_BLOCK, &block, &oldmask);
+	/*
+	 * A stop the tool caught before this point has been delivered
+	 * to its handler and is pending no longer, so the forward
+	 * below would never aim it at a child, and the tool would wait
+	 * on a picker nobody stops. It is read here, after the block:
+	 * one that came before is in the flag, and one that comes
+	 * after is pending and is forwarded once the pid is known.
+	 * Either way the gate stands.
+	 */
+	if (lp->stop != NULL && *lp->stop != 0) {
+		(void) sigprocmask(SIG_SETMASK, &oldmask, NULL);
+		if (ownfd)
+			(void) close(tfd);
+		zl_say(err, errlen, "interrupted before the editor opened");
+		return (-1);
+	}
 	zl_child = 0;
 	zl_stopsig = 0;
 	(void) sigaction(SIGINT, &stp, &oint);

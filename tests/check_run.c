@@ -34,7 +34,7 @@
  * and ZX254 (where -o
  * points, asked before the pool is touched), ZX244 (the clone's name
  * out of --result, a bare name beside onto), ZX250 (the gate's
- * document half), and ZI13 to ZI23 and ZI40 of family ZI. ZX23, the
+ * document half), and ZI13 to ZI23, ZI40 and ZI47 of family ZI. ZX23, the
  * refusal a real run makes at a real securelevel, stays the box's:
  * raising the level wants a reboot. ZI24 onward are the gate after
  * the child, on real datasets, in box/run-resolution.sh, and ZX251 to
@@ -596,6 +596,52 @@ check_parent_terminate(void)
 	t1 = time(NULL);
 	CHECK(t1 - t0 < 5);
 	says(err, "SIGTERM");
+	scratch_close(&sc);
+}
+
+/*
+ * ZI47: a stop the tool caught before the launch leaves the child
+ * unopened. The flag stands in for zr_apply_stop raised by the run's
+ * handler; the script would write the record if it ran, so a record
+ * that is not there says no child ran, and waitpid says none was
+ * forked. The launch fails with its one line, and the mask and the
+ * SIGTERM disposition are what they were. The same launch with the
+ * flag down runs the script, which is the positive proof.
+ */
+static void
+check_stop_before(void)
+{
+	struct sigaction before, after;
+	struct zr_launch lp;
+	struct scratch sc;
+	sigset_t mask;
+	volatile sig_atomic_t flag = 1;
+	char line[2][ZL_LINE];
+	char err[512];
+
+	scratch_open(&sc);
+	write_script(&sc, "printf 'ran\\n' >> \"$ZR_LAUNCH_RECORD\"\n"
+	    "exit 0\n");
+	launch_on(&lp, &sc, sc.script);
+	lp.stop = &flag;
+	CHECK(sigaction(SIGTERM, NULL, &before) == 0);
+	CHECK(zr_launch(&lp, err, sizeof (err)) != 0);
+	says(err, "interrupted before the editor opened");
+	CHECK(access(sc.rec, F_OK) == -1 && errno == ENOENT);
+	CHECK(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+	CHECK(sigprocmask(SIG_BLOCK, NULL, &mask) == 0);
+	CHECK(sigismember(&mask, SIGTERM) == 0);
+	CHECK(sigismember(&mask, SIGINT) == 0);
+	CHECK(sigaction(SIGTERM, NULL, &after) == 0);
+	CHECK(after.sa_handler == before.sa_handler);
+	file_is(sc.res, ZL_RESBYTES);
+
+	flag = 0;
+	err[0] = 'x';
+	CHECK(zr_launch(&lp, err, sizeof (err)) == 0);
+	CHECK(err[0] == '\0');
+	CHECK(record_lines(&sc, line, 2) == 1);
+	CHECK(strcmp(line[0], "ran") == 0);
 	scratch_close(&sc);
 }
 
@@ -1439,6 +1485,7 @@ main(void)
 	check_child_missing();
 	check_parent_interrupt();
 	check_parent_terminate();
+	check_stop_before();
 	check_terminal_restored();
 	check_terminal_devtty();
 	check_builtin_child();
