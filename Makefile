@@ -554,7 +554,30 @@ fixtures: zfs_rebase
 # which is 240 cases and four more of 4000 to 32000 lines, the sizes
 # nothing in the tree merged before. The corpus writes its files under
 # $(BUILD)/oracle, which make clean takes with the rest of $(BUILD).
-oracle: build $(LIB_OBJS)
+#
+# By hand it runs in the flavor $(BUILD) already holds, as nopicker
+# does, and switches no flavor. A plain make oracle asks for the
+# portable one, so on the box, after make freebsd, it used to empty
+# $(BUILD) and take ./zfs_rebase with it, and every box script after
+# it said "build first: make freebsd" (the box trip of 2026-12-23).
+# The objects of either flavor link the oracle, which never reaches
+# ZFS. Inside make check-freebsd FLAVOR is already freebsd, and inside
+# make check the flavor switch has already run, so both go straight
+# to oracle-run.
+oracle:
+	@if [ "$(FLAVOR)" = portable ] && \
+	    [ "$$(cat $(BUILD)/.flavor 2>/dev/null)" = freebsd ]; then \
+	    echo "oracle: the freebsd flavor in $(BUILD)"; \
+	    $(MAKE) FLAVOR=freebsd CFLAGS="$(CFLAGS) -DZR_FREEBSD" \
+		ZFSOPS_CFLAGS="$(ZFS_CFLAGS)" \
+		CURSES_LIBS_yes="-lncursesw" PICKER="$(PICKER)" \
+		PICKER_LDFLAGS="$(LDFLAGS)" LIBDIFF_COMPAT_OBJS="" \
+		LDFLAGS="$(LDFLAGS) $(ZFS_LIBS)" oracle-run; \
+	else \
+	    $(MAKE) oracle-run; \
+	fi
+
+oracle-run: build $(LIB_OBJS)
 	$(CC) $(CFLAGS) -o $(BUILD)/check_merge tests/check_merge.c \
 	    $(LIB_OBJS) $(LDFLAGS) $(CURSES_LIBS)
 	./$(BUILD)/check_merge --oracle $(ORACLE_ARGS)
@@ -679,5 +702,5 @@ clean:
 	rm -rf $(BUILD) zfs_rebase zfs_rebase-picker
 
 .PHONY: all flavor builddir freebsd check check-freebsd unit battery \
-	oracle fixtures gate nopicker nopicker-link probe-mount \
+	oracle oracle-run fixtures gate nopicker nopicker-link probe-mount \
 	install install-picker replay-expect replay-expect-check clean
