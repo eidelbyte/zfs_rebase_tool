@@ -180,6 +180,7 @@ static volatile sig_atomic_t	pk_tio_saved;
 static volatile sig_atomic_t	pk_restored;
 static volatile sig_atomic_t	pk_up;		/* curses is up */
 static volatile sig_atomic_t	pk_winch;
+static int			pk_stale;	/* an ERR a resize left */
 
 /* The window as the last pk_geom read it, and whether colors are on. */
 static int	pk_h;
@@ -2879,6 +2880,17 @@ pk_scroll(const struct zr_picker *pk, const struct pk_geom *g, uint32_t *top)
  * curses, because the picker keeps SIGWINCH rather than leaving it
  * to the library's own handler (see the file's head), and the next
  * draw then paints the whole window again.
+ *
+ * The read the SIGWINCH broke off left an ERR in curses' own input
+ * queue, which the library takes out only where its own handler saw
+ * the signal, and resizeterm puts a KEY_RESIZE in front of it: the
+ * next two reads hand back the one and then the other. pk_stale says
+ * the loops are to pass over the first ERR after a resize, which
+ * they would otherwise take for the input gone (ZP73: every resize
+ * ended the picker with 2, box trip of 2026-09-16, hand session 3,
+ * on 2026-12-23). Where no read was broken off there is no such ERR,
+ * and an input that has really gone says so again on the next read,
+ * so passing over one costs one read and drops no key.
  */
 static void
 pk_resize(void)
@@ -2888,6 +2900,7 @@ pk_resize(void)
 	if (pk_winsize(&rows, &cols) == 0)
 		(void) resizeterm(rows, cols);
 	(void) clearok(stdscr, TRUE);
+	pk_stale = 1;
 }
 
 /*
@@ -2959,6 +2972,10 @@ pk_merge_loop(struct zr_picker *pk)
 		if (c == ERR) {
 			if (pk_winch != 0)
 				continue;
+			if (pk_stale != 0) {
+				pk_stale = 0;	/* the resize's own */
+				continue;
+			}
 			if (note != NULL) {
 				note = NULL;	/* the note's time is up */
 				continue;
@@ -2968,6 +2985,7 @@ pk_merge_loop(struct zr_picker *pk)
 		}
 		if (c == KEY_RESIZE)
 			continue;
+		pk_stale = 0;
 		if (c == '\033' && pk_esc_seq() != 0)
 			continue;	/* a sequence, and not the key */
 		k = pk_map_merge(c);
@@ -3046,6 +3064,10 @@ pk_loop(struct zr_picker *pk)
 		if (c == ERR) {
 			if (pk_winch != 0)
 				continue;
+			if (pk_stale != 0) {
+				pk_stale = 0;	/* the resize's own */
+				continue;
+			}
 			if (note != NULL) {
 				note = NULL;	/* the note's time is up */
 				continue;
@@ -3054,6 +3076,7 @@ pk_loop(struct zr_picker *pk)
 		}
 		if (c == KEY_RESIZE)
 			continue;
+		pk_stale = 0;
 		if (c == KEY_PPAGE || c == KEY_NPAGE) {
 			note = NULL;
 			for (n = g.g_listh > 1 ? g.g_listh - 1 : 1; n > 0; n--)
